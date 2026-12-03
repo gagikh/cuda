@@ -56,6 +56,22 @@ cublasStatus_t cublasDestroy(cublasHandle_t handle);
 // CUBLAS_TF32_TENSOR_OP_MATH ռեժիմը թույլ է տալիս fp32 հաշվարկները կատարել tf32 tensor core-երով
 cublasStatus_t cublasSetMathMode(cublasHandle_t handle, cublasMath_t mode);
 
+// cuRAND device API՝ ամեն thread-ի սեփական վիճակը (curand_kernel.h)
+__device__ void  curand_init(unsigned long long seed, unsigned long long sequence,
+                             unsigned long long offset, curandState *state);
+__device__ float curand_uniform(curandState *state);   // (0, 1]
+__device__ float curand_normal(curandState *state);    // N(0, 1)
+__device__ unsigned int curand(curandState *state);    // 32 պատահական բիթ
+
+// cuRAND host API՝ device-ի զանգվածը լցնել մեկ կանչով (curand.h)
+curandStatus_t curandCreateGenerator(curandGenerator_t *generator, curandRngType_t rng_type);
+curandStatus_t curandSetPseudoRandomGeneratorSeed(curandGenerator_t generator,
+                                                 unsigned long long seed);
+curandStatus_t curandGenerateUniform(curandGenerator_t generator, float *outputPtr, size_t num);
+curandStatus_t curandGenerateNormal(curandGenerator_t generator, float *outputPtr, size_t n,
+                                    float mean, float stddev);
+curandStatus_t curandDestroyGenerator(curandGenerator_t generator);
+
 // Thrust՝ կոնտեյներներ և հում ցուցչի փոխակերպում
 template <class T> class thrust::host_vector;
 template <class T> class thrust::device_vector;
@@ -138,6 +154,68 @@ Three things it buys beyond safety:
 - **Grid-wide sync.** `cg::this_grid().sync()` is a barrier across *every* block — the thing `__syncthreads()` explicitly cannot do. It's the only way to do a multi-phase algorithm without returning to the host between phases. The catch: the kernel must be launched with `cudaLaunchCooperativeKernel`, and the grid must be small enough that all blocks are co-resident (query it with `cudaOccupancyMaxActiveBlocksPerMultiprocessor` — see Day 2), so it's a real constraint, not free.
 
 Why this sits on the library day: it's the same trade as reaching for cuBLAS instead of writing your own GEMM. Someone else already got the edge cases right, the abstraction costs nothing at runtime (it compiles to the same SASS), and the version you'd write by hand is the version with the subtle mask bug. Tasks 91 and 97 in [TASKS.md](../TASKS.md) are the on-ramp.
+
+## cuRAND
+
+Երկու տարբեր API կա, և ընտրությունը որոշվում է նրանով, թե պատահական թվերը որտեղ են պետք։
+
+### Device API՝ ամեն thread-ն ինքն է գեներացնում
+
+Պետք է, երբ թվերը օգտագործվում են հենց kernel-ի ներսում և առանձին զանգվածում պահելն անիմաստ է (Monte Carlo-ն հենց այդպիսին է)։ Ամեն thread ունի **իր** վիճակը՝ `curandState`։
+
+```c++
+#include <curand_kernel.h>
+
+__global__ void setup_rng(curandState *states, unsigned long long seed, int n)
+{
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    if (id < n) {
+        curand_init(seed, id, 0, &states[id]);   // seed, sequence, offset, state
+    }
+}
+
+__global__ void use_rng(curandState *states, float *out, int n)
+{
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    if (id >= n) return;
+
+    curandState local = states[id];              // ռեգիստր՝ ոչ թե global ամեն կանչին
+    float x = curand_uniform(&local);            // (0, 1]
+    float y = curand_normal(&local);             // N(0, 1)
+    unsigned int k = curand(&local);             // 32 բիթ
+    out[id] = x + y;
+    states[id] = local;                          // հետ գրել, որ հաջորդ launch-ը շարունակի
+}
+```
+
+Չորս բան, որ որոշում են՝ ճիշտ կաշխատի, թե ոչ.
+
+- **Նույն `seed`, տարբեր `sequence`։** `curand_init(seed, id, 0, …)`-ում երկրորդ արգումենտը thread-ի համարն է, և հենց դա է երաշխավորում, որ հաջորդականությունները չհատվեն։ Ամեն thread-ին **տարբեր seed** տալը տարածված սխալ է. այդ դեպքում հաջորդականությունները կարող են փոխկապակցված լինել։
+- **`curand_init`-ը թանկ է։** Այն կատարում է skip-ahead՝ հաջորդականությունը `sequence`-ով առաջ տանելու համար։ Դրա համար է այն առանձին kernel-ում և մեկ անգամ, ոչ թե ամեն օգտագործման ժամանակ։
+- **Վիճակը պատճենել ռեգիստր։** `curandState`-ը մի քանի տասնյակ բայթ է. ամեն `curand_uniform(&states[id])` կանչը global memory-ի ընթերցում և գրառում է։ Տեղային պատճենը և վերջում մեկ գրառումը էական տարբերություն են տալիս։
+- **Հետ գրելը պարտադիր է**, եթե նույն վիճակները օգտագործվելու են հաջորդ launch-ում։ Հակառակ դեպքում ամեն launch կսկսի նույն տեղից և կտա նույն թվերը։
+
+### Host API՝ մեկ կանչով լցնել զանգվածը
+
+Պետք է, երբ պարզապես հարկավոր է պատահական թվերի մեծ զանգված device-ի վրա։ Այստեղ `curandState` ընդհանրապես չկա։
+
+```c++
+#include <curand.h>
+
+curandGenerator_t gen;
+curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_DEFAULT);
+curandSetPseudoRandomGeneratorSeed(gen, 1234ULL);
+
+float *d_data;
+cudaMalloc(&d_data, n * sizeof(float));
+curandGenerateUniform(gen, d_data, n);          // լցնում է device-ի հիշողությունը
+// … օգտագործել d_data-ն …
+curandDestroyGenerator(gen);
+```
+
+Կոմպիլյացիան երկու դեպքում էլ պահանջում է `-lcurand`։
+
+**Ո՞րն ընտրել։** Եթե թիվը կարդացվում է ճիշտ մեկ անգամ և անմիջապես օգտագործվում, device API-ն խնայում է ամբողջ զանգվածը՝ և՛ հիշողությունը, և՛ դրա վրայով անցումը։ Եթե նույն պատահական տվյալները պետք են մի քանի անգամ կամ մի քանի kernel-ի համար, host API-ն ավելի պարզ է։
 
 ## Thrust
 
