@@ -8,6 +8,7 @@
 - Բացատրել atomic-ներով float-երի կուտակման ոչ դետերմինիզմը և երբ է այն կարևոր
 - Վերագրել warp-ի reduction-ը cooperative groups-ով և իմանալ, թե երբ է հասանելի ամբողջ grid-ի barrier-ը
 - Ընդհանուր գծերով հասկանալ ռեկուրսիվ (dynamic parallelism) launch-երը
+- Օգտագործել Thrust-ի կոնտեյներներն ու ալգորիթմները, և իմանալ, թե երբ է սեփական kernel-ը դեռ գերադասելի
 
 ## Key Concepts
 - cuRAND (random generation)
@@ -35,6 +36,12 @@
 
 **Ամբողջ grid-ի սինխրոնացում** — Barrier grid-ի բոլոր block-երի համար։ Այն հասանելի է cooperative groups-ով և միայն այն kernel-ների համար, որոնք գործարկված են `cudaLaunchCooperativeKernel`-ով, և որոնց բոլոր block-երը կարող են միաժամանակ resident լինել։
 
+**`thrust::host_vector` և `thrust::device_vector`** — Thrust-ի երկու կոնտեյները, որոնք հիշողության տիրույթը ներառում են տիպի մեջ՝ առաջինը host-ի, երկրորդը՝ device-ի հիշողությունում։ Հատկացումն ու ազատումն ինքնաբերաբար են, իսկ մեկը մյուսին վերագրելը թաքնված `cudaMemcpy` է։
+
+**Կատարման քաղաքականություն (execution policy)** — Thrust-ի ալգորիթմի առաջին արգումենտը, որը նշում է, թե որտեղ և ինչպես կատարվի գործողությունը՝ `thrust::host`, `thrust::device`, կամ `thrust::cuda::par.on(stream)`՝ կոնկրետ stream-ում։
+
+**Fancy iterator** — Իտերատոր, որի հետևում իրական զանգված չկա. `counting_iterator`-ը արտադրում է `0, 1, 2, …`, `transform_iterator`-ը ֆունկցիա է կիրառում ընթերցման պահին, `zip_iterator`-ը մի քանի զանգված ներկայացնում է որպես tuple-ների մեկ հաջորդականություն։ Թույլ է տալիս խուսափել ժամանակավոր զանգվածներից։
+
 **cuBLAS, cuFFT, cuRAND, cuDNN, NPP, nvJPEG, CUB, Thrust** — NVIDIA-ի գրադարաններ՝ համապատասխանաբար խիտ գծային հանրահաշվի, Ֆուրիեի արագ ձևափոխության, պատահական թվերի ստեղծման, deep learning-ի հիմնական գործողությունների, պատկերների և ազդանշանների մշակման, JPEG-ի վերծանման և կոդավորման, block-ի և device-ի մակարդակի զուգահեռ ալգորիթմների համար։ Thrust-ը STL-ի նման ալգորիթմների շերտ է CUB-ի վրա։
 
 ## Functions · Ֆունկցիաներ
@@ -48,6 +55,23 @@ cublasStatus_t cublasDestroy(cublasHandle_t handle);
 
 // CUBLAS_TF32_TENSOR_OP_MATH ռեժիմը թույլ է տալիս fp32 հաշվարկները կատարել tf32 tensor core-երով
 cublasStatus_t cublasSetMathMode(cublasHandle_t handle, cublasMath_t mode);
+
+// Thrust՝ կոնտեյներներ և հում ցուցչի փոխակերպում
+template <class T> class thrust::host_vector;
+template <class T> class thrust::device_vector;
+template <class T> T *thrust::raw_pointer_cast(thrust::device_ptr<T> p);
+template <class T> thrust::device_ptr<T> thrust::device_pointer_cast(T *p);
+
+// Thrust՝ ամենահաճախ օգտագործվող ալգորիթմները (առաջին արգումենտը՝ ըստ ցանկության, քաղաքականությունն է)
+T    thrust::reduce(InputIt first, InputIt last, T init = T(), BinaryOp op = thrust::plus<T>());
+void thrust::transform(InputIt first, InputIt last, OutputIt result, UnaryOp op);
+T    thrust::transform_reduce(InputIt first, InputIt last, UnaryOp f, T init, BinaryOp op);
+void thrust::inclusive_scan(InputIt first, InputIt last, OutputIt result);
+void thrust::exclusive_scan(InputIt first, InputIt last, OutputIt result);
+OutputIt thrust::copy_if(InputIt first, InputIt last, OutputIt result, Predicate pred);
+void thrust::sort(RandomIt first, RandomIt last);
+void thrust::sort_by_key(KeyIt kfirst, KeyIt klast, ValueIt vfirst);
+Iterator thrust::max_element(ForwardIt first, ForwardIt last);
 
 // C = alpha * op(A) * op(B) + beta * C։ Մատրիցները column-major են
 cublasStatus_t cublasSgemm(cublasHandle_t handle, cublasOperation_t transa, cublasOperation_t transb,
@@ -114,6 +138,87 @@ Three things it buys beyond safety:
 - **Grid-wide sync.** `cg::this_grid().sync()` is a barrier across *every* block — the thing `__syncthreads()` explicitly cannot do. It's the only way to do a multi-phase algorithm without returning to the host between phases. The catch: the kernel must be launched with `cudaLaunchCooperativeKernel`, and the grid must be small enough that all blocks are co-resident (query it with `cudaOccupancyMaxActiveBlocksPerMultiprocessor` — see Day 2), so it's a real constraint, not free.
 
 Why this sits on the library day: it's the same trade as reaching for cuBLAS instead of writing your own GEMM. Someone else already got the edge cases right, the abstraction costs nothing at runtime (it compiles to the same SASS), and the version you'd write by hand is the version with the subtle mask bug. Tasks 91 and 97 in [TASKS.md](../TASKS.md) are the on-ramp.
+
+## Thrust
+
+Thrust-ը STL-ի նման շերտ է CUB-ի վրա։ Header-only է, գալիս է CUDA toolkit-ի հետ (CCCL-ի մաս), լրացուցիչ linking չի պահանջում. բավական է ֆայլը կոմպիլյացիա անել `nvcc`-ով։ Նրա արժեքն այն է, որ այս կուրսի կեսը՝ reduction, scan, տարրերի հավաքում, տեսակավորում, դառնում է մեկ տող։
+
+### Հիշողության մոդելը
+
+Thrust-ում հիշողության տիրույթը մտնում է **տիպի մեջ**, ոչ թե որոշվում է գործարկման ժամանակ.
+
+```c++
+#include <thrust/host_vector.h>
+#include <thrust/device_vector.h>
+
+thrust::host_vector<float>   h(1000, 1.0f);   // host-ի հիշողությունում, ինչպես std::vector
+thrust::device_vector<float> d = h;           // հատկացում + cudaMemcpy՝ ինքնաբերաբար
+h = d;                                        // հետ՝ device → host
+```                                           // երկուսն էլ ազատվում են ինքնաբերաբար
+
+Երեք բան, որ պետք է իմանալ.
+
+- **Վերագրումը պատճենում է։** `d = h` տողը թաքնված `cudaMemcpy` է։ Այն երևում է profiler-ում, բայց ոչ կոդում — հեշտ է պատահաբար պատճենել ցիկլի ներսում։
+- **`d[i]`-ն host-ից աշխատում է, բայց սարսափելի դանդաղ է։** Ամեն այդպիսի դիմում առանձին `cudaMemcpy` է՝ մեկ տարրի համար։ Ցիկլում գրելը ամենահաճախ հանդիպող սխալն է։
+- **Սեփական kernel-ին փոխանցելու համար պետք է հում ցուցիչ.**
+  ```c++
+  float *p = thrust::raw_pointer_cast(d.data());
+  my_kernel<<<blocks, threads>>>(p, d.size());
+  ```
+
+Իսկ հակառակ ուղղությամբ՝ արդեն `cudaMalloc`-ով հատկացված հիշողության վրա Thrust-ի ալգորիթմ կիրառելու համար կա `thrust::device_ptr<T>`։
+
+### Ալգորիթմները, որոնք արդեն գրված են
+
+| Խումբ | Ֆունկցիաներ |
+|---|---|
+| Ձևափոխում | `transform`, `for_each`, `fill`, `sequence`, `generate` |
+| Reduction | `reduce`, `transform_reduce`, `inner_product`, `count`, `count_if`, `min_element`, `max_element`, `minmax_element` |
+| Scan | `inclusive_scan`, `exclusive_scan`, `transform_inclusive_scan` |
+| Հավաքում և ֆիլտրում | `copy_if`, `remove_if`, `partition`, `unique` |
+| Տեսակավորում | `sort`, `stable_sort`, `sort_by_key` |
+| Որոնում | `find`, `find_if`, `binary_search`, `lower_bound`, `upper_bound` |
+| Հատվածային | `reduce_by_key`, `inclusive_scan_by_key` |
+
+Օրինակ՝ Օր 8-ի առաջին երեք առաջադրանքը.
+
+```c++
+float sum  = thrust::reduce(d.begin(), d.end());                      // գումար
+auto   mx  = thrust::max_element(d.begin(), d.end());                 // առավելագույնը
+thrust::inclusive_scan(d.begin(), d.end(), out.begin());              // scan
+auto   end = thrust::copy_if(d.begin(), d.end(), out.begin(), pred);  // հավաքում
+```
+
+### Fancy iterator-ներ
+
+Thrust-ի ամենաօգտակար մասը ոչ թե ալգորիթմներն են, այլ իտերատորները, որոնք թույլ են տալիս **խուսափել ժամանակավոր զանգվածներից**.
+
+- `counting_iterator` — վիրտուալ `0, 1, 2, …` հաջորդականություն, առանց հիշողության
+- `constant_iterator` — կրկնվող արժեք
+- `transform_iterator` — ֆունկցիա կիրառում է ընթերցման պահին
+- `zip_iterator` — մի քանի զանգված մեկ tuple-ի հաջորդականության պես
+- `permutation_iterator` — ընթերցում է ըստ ինդեքսների զանգվածի
+
+```c++
+// x[i]*x[i]-ների գումարը՝ առանց քառակուսիների համար առանձին զանգված հատկացնելու
+float ss = thrust::transform_reduce(d.begin(), d.end(),
+                                    thrust::square<float>(), 0.0f, thrust::plus<float>());
+```
+
+### Կատարման քաղաքականությունը և stream-երը
+
+Լռելյայն Thrust-ի ալգորիթմները **սինխրոն** են. `thrust::reduce`-ը արժեք է վերադարձնում, ուրեմն սպասում է։ Կոնկրետ stream-ում տեղադրելու համար.
+
+```c++
+#include <thrust/execution_policy.h>
+thrust::transform(thrust::cuda::par.on(stream), d.begin(), d.end(), out.begin(), f);
+```
+
+Կան նաև `thrust::device` և `thrust::host` քաղաքականությունները՝ տիրույթը բացահայտ նշելու համար։
+
+**Ուշադրություն ժամանակավոր հիշողությանը։** `sort`-ի և `reduce_by_key`-ի պես ալգորիթմները ներսում հիշողություն են հատկացնում։ Ցիկլում դա նշանակում է հատկացում ամեն կրկնությունում — Օր 15-ի խնդիրը, և լուծումը նույնն է՝ սեփական allocator կամ pool։
+
+**Ե՞րբ գրել ձեռքով։** Երբ գործողությունը պետք է **միաձուլվի** հարևանի հետ՝ գլոբալ հիշողության մի անցում խնայելու համար։ Thrust-ի ամեն կանչ առանձին անցում է տվյալների վրայով. երեք հաջորդական `transform` նշանակում է երեք անցում, իսկ ձեռքով գրված մեկ kernel-ը՝ մեկ։ Fancy iterator-ները այդ խնդիրը մասամբ լուծում են, բայց ոչ միշտ։
 
 ## Hands-On Task
 Estimate π using Monte Carlo sampling with cuRAND. Monte Carlo estimation is genuinely a pure-math task, not an image one — but [`template.cu`](template.cu) adds a bonus second part: fill a real `cv::cuda::GpuMat` with cuRAND-generated noise and display it, so today still touches `GpuMat` even though the core exercise doesn't need it.

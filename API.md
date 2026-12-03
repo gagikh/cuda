@@ -23,7 +23,7 @@ Signatures verified against the **CUDA Toolkit 13.3** [Runtime API reference](ht
 | [11](day11/README.md#functions) | `cudaCreateTextureObject` · `cudaDestroyTextureObject` · `cudaCreateChannelDesc` · `tex1D` / `tex2D` / `tex3D` · `surf2Dread` / `surf2Dwrite` |
 | [12](day12/README.md#functions--ֆունկցիաներ) | `cudaStreamBeginCapture` · `cudaStreamEndCapture` · `cudaGraphInstantiate` · `cudaGraphLaunch` · `cudaGraphExecUpdate` · `cudaGraphDestroy` / `cudaGraphExecDestroy` |
 | [13](day13/README.md#functions--ֆունկցիաներ) | `__ldg` · `__ldcs` · `__ldlu` · `__stcs` · `const __restrict__` · `cudaStreamSetAttribute` (`cudaAccessPolicyWindow`) · `cudaDeviceSetLimit` · `cudaCtxResetPersistingL2Cache` |
-| [14](day14/README.md#functions--ֆունկցիաներ) | `cublasCreate` / `Destroy` / `SetMathMode` · `cublasSgemm` / `Dgemm` · `nppiFilterBoxBorder_8u_C1R` · `cudaLaunchCooperativeKernel` · `cg::tiled_partition` |
+| [14](day14/README.md#functions--ֆունկցիաներ) | `cublasCreate` / `Destroy` / `SetMathMode` · `cublasSgemm` / `Dgemm` · `nppiFilterBoxBorder_8u_C1R` · `cudaLaunchCooperativeKernel` · `cg::tiled_partition` · `thrust::host_vector` / `device_vector` · `thrust::reduce` / `transform` / `scan` / `copy_if` / `sort` · `thrust::raw_pointer_cast` |
 | [15](day15/README.md#functions) | `cudaMallocAsync` · `cudaFreeAsync` · `cudaDeviceGetDefaultMemPool` · `cudaMallocFromPoolAsync` · `cudaMemPoolCreate` / `Destroy` / `SetAttribute` / `GetAttribute` / `TrimTo` / `SetAccess` |
 
 ## By topic
@@ -50,7 +50,7 @@ Signatures verified against the **CUDA Toolkit 13.3** [Runtime API reference](ht
 | Cache operators | [13](day13/README.md#functions--ֆունկցիաներ) |
 | Textures and surfaces | [11](day11/README.md#functions) |
 | CUDA graphs | [12](day12/README.md#functions--ֆունկցիաներ) |
-| Libraries: cuBLAS, NPP | [14](day14/README.md#functions--ֆունկցիաներ) |
+| Libraries: cuBLAS, NPP, Thrust | [14](day14/README.md#functions--ֆունկցիաներ) |
 | Cooperative groups | [14](day14/README.md#functions--ֆունկցիաներ) |
 
 ---

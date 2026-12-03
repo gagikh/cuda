@@ -40,6 +40,12 @@ Terms used across this course, alphabetically. Each entry notes the day it is in
 
 **Cooperative groups** — An API that makes the group a piece of code synchronizes over explicit — the block, the currently converged lanes, the whole grid — instead of implicit in a hand-written lane mask. *(Day 14)*
 
+**`thrust::host_vector` / `thrust::device_vector`** — Thrust's two containers, which carry the memory space in the type: one lives in host memory, the other in device memory. Allocation and release are automatic, and assigning one to the other is an implicit `cudaMemcpy`. *(Day 14)*
+
+**Execution policy** — The optional first argument of a Thrust algorithm saying where and how it runs: `thrust::host`, `thrust::device`, or `thrust::cuda::par.on(stream)` to place it on a specific stream. *(Day 14)*
+
+**Fancy iterator** — A Thrust iterator with no array behind it: `counting_iterator` yields 0, 1, 2, …, `transform_iterator` applies a function at read time, `zip_iterator` presents several arrays as one sequence of tuples. They let an algorithm avoid materialising temporary arrays. *(Day 14)*
+
 **cuBLAS, cuFFT, cuRAND, cuDNN, NPP, nvJPEG, CUB, Thrust** — NVIDIA's libraries: dense linear algebra; fast Fourier transforms; random number generation; deep learning primitives; image and signal processing; JPEG decode and encode; block- and device-level parallel primitives; and an STL-like algorithms layer built on CUB. *(Day 14)*
 
 **CUDA_CHECK / CUDA_CHECK_LAST_ERROR** — This course's macros ([`common/cuda_check.h`](common/cuda_check.h)) for checking a CUDA API call's return value, and for checking whether the most recent kernel launch failed — launches themselves return nothing. *(Day 1)*
