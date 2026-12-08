@@ -80,3 +80,9 @@ cmake_install.cmake
 *~
 .DS_Store
 Thumbs.db
+
+# Exam tickets — the concrete per-ticket assignment, not for publication
+TICKETS.md
+
+# Տոմսերի գեներատոր — դասախոսի համար
+make_tickets.py
